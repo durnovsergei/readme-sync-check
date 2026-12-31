@@ -1,0 +1,45 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+test('review follows matching sections across real Git commits', t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'readme-sync-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
+  const write = (name, body) => writeFileSync(join(cwd, name), body);
+  const commit = () => { git('add', '.'); git('commit', '-qm', 'fixture'); return git('rev-parse', 'HEAD'); };
+  const doc = (install, usage) => `<!-- sync:install -->\n${install}\n<!-- sync:usage -->\n${usage}\n`;
+  git('init', '-q');
+  git('config', 'user.email', 'test@example.invalid');
+  git('config', 'user.name', 'Test');
+  write('readme-sync.json', JSON.stringify({ documents: [{ source: 'README.md', translations: ['ru.md'] }] }));
+  write('README.md', doc('install v1', 'Run'));
+  write('ru.md', doc('Установить v1', 'Запуск'));
+  const base = commit();
+  const check = (...args) => spawnSync(process.execPath, [fileURLToPath(new URL('./check.mjs', import.meta.url)), '--base', base, ...args], { cwd, encoding: 'utf8' });
+  assert.equal(check('--strict').status, 0);
+  write('README.md', doc('install v2', 'Run'));
+  write('ru.md', doc('Установить v1', 'Старт'));
+  commit();
+  assert.match(check().stdout, /ru.md:1 .*install.*translation unchanged/);
+  assert.equal(check().status, 0);
+  assert.equal(check('--strict').status, 1);
+  write('ru.md', doc('Установить v2', 'Старт'));
+  commit();
+  assert.equal(check('--strict').status, 0);
+  write('ru.md', '<!-- sync:usage -->\nСтарт');
+  commit();
+  assert.match(check().stdout, /translation section missing/);
+  write('README.md', '<!-- sync:usage -->\nRun');
+  write('ru.md', doc('Установить v1', 'Старт'));
+  commit();
+  assert.match(check().stdout, /source section removed/);
+  write('README.md', doc('install', 'Run') + '<!-- sync:usage -->');
+  commit();
+  assert.equal(check().status, 2);
+});
+

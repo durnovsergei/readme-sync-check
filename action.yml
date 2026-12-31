@@ -1,0 +1,29 @@
+name: README Sync Check
+description: Detect changed source sections whose translations need review
+inputs:
+  base:
+    description: Base commit SHA present in the checkout
+    required: true
+  head:
+    description: Head commit SHA or HEAD
+    default: HEAD
+  config:
+    description: Configuration file
+    default: readme-sync.json
+  strict:
+    description: Fail on review findings
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CHECK_BASE: ${{ inputs.base }}
+        CHECK_HEAD: ${{ inputs.head }}
+        CHECK_CONFIG: ${{ inputs.config }}
+        CHECK_STRICT: ${{ inputs.strict }}
+      run: |
+        flags=()
+        if [[ "$CHECK_STRICT" == true ]]; then flags+=(--strict); fi
+        node "$GITHUB_ACTION_PATH/check.mjs" --base="$CHECK_BASE" --head="$CHECK_HEAD" --config="$CHECK_CONFIG" "${flags[@]}"
+
